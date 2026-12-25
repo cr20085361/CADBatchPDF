@@ -52,6 +52,7 @@ class ConvertConfig:
     autocad_force_selectable_shx: bool = True
     oda_converter_path: str = ""
     overwrite_existing: bool = True
+    auto_check_updates: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)

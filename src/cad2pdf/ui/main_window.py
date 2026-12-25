@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Sequence
 
-from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtCore import Qt, QTimer, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices, QDragEnterEvent, QDropEvent, QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QAbstractItemView,
@@ -33,6 +33,7 @@ from PyQt6.QtWidgets import (
 from ..config_store import load_config, save_config
 from ..core.autocad_engine import detect_autocad_console
 from ..core.dwg_decoder import detect_dwg_decoder
+from ..core.preview_service import PreviewService
 from ..models import (
     BatchSummary,
     ColorMode,
@@ -49,7 +50,9 @@ from ..utils.paths import (
     natural_sort_key,
 )
 from ..version import APP_DISPLAY, APP_SUBTITLE
+from .preview_dialog import DrawingPreviewDialog, PreviewEntry
 from .theme import APP_QSS
+from .update_dialog import UpdateCheckThread, UpdateDialog
 from .widgets import AboutDialog, AdvancedSettingsDialog, DropZoneWidget
 from .worker_thread import BatchConvertWorker
 
@@ -74,6 +77,9 @@ class MainWindow(QMainWindow):
         self._results_by_source: dict[str, FileResult] = {}
         self._worker: BatchConvertWorker | None = None
         self._last_summary: BatchSummary | None = None
+        self._preview_service = PreviewService()
+        self._latest_release_info = None
+        self._bg_update_thread: UpdateCheckThread | None = None
 
         self._build_ui()
         self._apply_config_to_ui()
@@ -81,6 +87,9 @@ class MainWindow(QMainWindow):
 
         if initial_inputs:
             self.add_paths(initial_inputs)
+
+        if self.config.auto_check_updates:
+            QTimer.singleShot(2500, self._start_silent_update_check)
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -124,6 +133,8 @@ class MainWindow(QMainWindow):
         self.engine_badge = QLabel("引擎检测中...")
         self.engine_badge.setObjectName("EngineBadge")
 
+        self.btn_update = QPushButton("检查更新")
+        self.btn_update.clicked.connect(self._open_update_dialog)
         self.btn_advanced = QPushButton("高级设置")
         self.btn_advanced.clicked.connect(self._open_advanced_settings)
         self.btn_about = QPushButton("关于")
@@ -135,6 +146,7 @@ class MainWindow(QMainWindow):
         header_layout.addStretch()
         header_layout.addWidget(self.engine_badge)
         header_layout.addSpacing(10)
+        header_layout.addWidget(self.btn_update)
         header_layout.addWidget(self.btn_advanced)
         header_layout.addWidget(self.btn_about)
         root_layout.addWidget(header)
@@ -164,6 +176,9 @@ class MainWindow(QMainWindow):
         self.btn_remove.clicked.connect(self._remove_selected)
         self.btn_clear = QPushButton("清空列表")
         self.btn_clear.clicked.connect(self._clear_all)
+        self.btn_preview_selected = QPushButton("内置预览")
+        self.btn_preview_selected.setEnabled(False)
+        self.btn_preview_selected.clicked.connect(self._preview_selected_row)
         self.btn_retry_failed = QPushButton("↻ 仅重试失败")
         self.btn_retry_failed.setEnabled(False)
         self.btn_retry_failed.clicked.connect(self._retry_failed_only)
@@ -172,6 +187,7 @@ class MainWindow(QMainWindow):
         tool_row.addWidget(self.btn_add_folder)
         tool_row.addWidget(self.chk_recursive)
         tool_row.addStretch()
+        tool_row.addWidget(self.btn_preview_selected)
         tool_row.addWidget(self.btn_retry_failed)
         tool_row.addWidget(self.btn_remove)
         tool_row.addWidget(self.btn_clear)
@@ -302,7 +318,7 @@ class MainWindow(QMainWindow):
         self.btn_open_out_dir = QPushButton("打开输出目录")
         self.btn_open_out_dir.setEnabled(False)
         self.btn_open_out_dir.clicked.connect(self._open_output_folder)
-        self.btn_open_merged = QPushButton("打开合并 PDF")
+        self.btn_open_merged = QPushButton("预览合并 PDF")
         self.btn_open_merged.setObjectName("SuccessButton")
         self.btn_open_merged.setVisible(False)
         self.btn_open_merged.clicked.connect(self._open_merged_pdf)
@@ -505,14 +521,21 @@ class MainWindow(QMainWindow):
             else:
                 self.table.setItem(row, 3, QTableWidgetItem("等待转换"))
                 self.table.setItem(row, 4, QTableWidgetItem("-"))
-                self.table.setItem(row, 5, QTableWidgetItem(""))
+                self._set_preview_action_button(row, "预览")
 
         self.queue_stack.setCurrentIndex(1 if self._jobs else 0)
+        self.btn_preview_selected.setEnabled(bool(self._jobs))
         total_size = sum(j.file_size_bytes for j in self._jobs)
         self.queue_summary_lbl.setText(
-            f"当前队列：{len(self._jobs)} 份图纸（共 {format_file_size(total_size)}）  |  提示：双击成功行可直接打开 PDF 核查"
+            f"当前队列：{len(self._jobs)} 份图纸（共 {format_file_size(total_size)}）  |  提示：点击「预览」或双击任意行，即可在软件内直接预览图纸/PDF"
         )
         self._update_retry_button()
+
+    def _set_preview_action_button(self, row: int, label: str = "预览") -> None:
+        btn = QPushButton(label)
+        btn.setStyleSheet("padding: 2px 10px; font-size: 12px;")
+        btn.clicked.connect(lambda _chk=False, r=row: self._open_builtin_preview_at(r))
+        self.table.setCellWidget(row, 5, btn)
 
     def _remove_selected(self) -> None:
         rows = sorted(
@@ -676,21 +699,14 @@ class MainWindow(QMainWindow):
             time_item = QTableWidgetItem(f"{res.elapsed_ms / 1000:.2f} s")
             time_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 4, time_item)
-
-            if res.output_pdf_path and Path(res.output_pdf_path).is_file():
-                open_btn = QPushButton("打开 PDF")
-                open_btn.setStyleSheet("padding: 2px 8px; font-size: 12px;")
-                pdf_target = res.output_pdf_path
-                open_btn.clicked.connect(lambda _chk=False, p=pdf_target: self._open_local_file(p))
-                self.table.setCellWidget(row, 5, open_btn)
+            self._set_preview_action_button(row, "预览 PDF")
         else:
             item = QTableWidgetItem(f"✖ 失败: {res.error_message}")
             item.setForeground(QColor("#DC2626"))
             item.setToolTip(res.error_message)
             self.table.setItem(row, 3, item)
             self.table.setItem(row, 4, QTableWidgetItem(f"{res.elapsed_ms / 1000:.2f} s"))
-            self.table.removeCellWidget(row, 5)
-            self.table.setItem(row, 5, QTableWidgetItem(""))
+            self._set_preview_action_button(row, "预览")
 
     def _on_batch_finished(self, summary: BatchSummary) -> None:
         self._last_summary = summary
@@ -731,14 +747,46 @@ class MainWindow(QMainWindow):
         has_failed = any(not r.success for r in self._results_by_source.values())
         self.btn_retry_failed.setEnabled(has_failed)
 
-    # ---------------- 辅助弹窗与快捷打开 ----------------
+    # ---------------- 内置预览、辅助弹窗与快捷打开 ----------------
+
+    def _preview_selected_row(self) -> None:
+        if not self._jobs:
+            return
+        selected = self.table.selectionModel().selectedRows()
+        row = selected[0].row() if selected else 0
+        self._open_builtin_preview_at(row)
+
+    def _open_builtin_preview_at(self, row: int) -> None:
+        if not (0 <= row < len(self._jobs)):
+            return
+        cfg = self._collect_config_from_ui()
+        entries: list[PreviewEntry] = []
+        for job in self._jobs:
+            res = self._results_by_source.get(job.source_path)
+            existing_pdf = (
+                res.output_pdf_path
+                if (res and res.success and res.output_pdf_path and Path(res.output_pdf_path).is_file())
+                else None
+            )
+            entries.append(
+                PreviewEntry(
+                    source_path=job.source_path,
+                    display_name=Path(job.source_path).name,
+                    existing_pdf_path=existing_pdf,
+                )
+            )
+        dlg = DrawingPreviewDialog(
+            self._preview_service,
+            entries,
+            row,
+            cfg,
+            parent=self,
+        )
+        dlg.exec()
 
     def _on_table_double_click(self, row: int, _col: int) -> None:
         if 0 <= row < len(self._jobs):
-            src = self._jobs[row].source_path
-            res = self._results_by_source.get(src)
-            if res and res.success and res.output_pdf_path:
-                self._open_local_file(res.output_pdf_path)
+            self._open_builtin_preview_at(row)
 
     def _open_local_file(self, path: str) -> None:
         if Path(path).exists():
@@ -759,7 +807,22 @@ class MainWindow(QMainWindow):
 
     def _open_merged_pdf(self) -> None:
         if self._last_summary and self._last_summary.merged_pdf_path:
-            self._open_local_file(self._last_summary.merged_pdf_path)
+            merged_p = Path(self._last_summary.merged_pdf_path)
+            if merged_p.is_file():
+                cfg = self._collect_config_from_ui()
+                entry = PreviewEntry(
+                    source_path=str(merged_p),
+                    display_name=merged_p.name,
+                    existing_pdf_path=str(merged_p),
+                )
+                dlg = DrawingPreviewDialog(
+                    self._preview_service,
+                    [entry],
+                    0,
+                    cfg,
+                    parent=self,
+                )
+                dlg.exec()
 
     def _open_advanced_settings(self) -> None:
         self._collect_config_from_ui()
@@ -768,6 +831,30 @@ class MainWindow(QMainWindow):
             dlg.apply_to_config(self.config)
             save_config(self.config)
             self._refresh_engine_badges()
+
+    def _start_silent_update_check(self) -> None:
+        if self._bg_update_thread and self._bg_update_thread.isRunning():
+            return
+        t = UpdateCheckThread(timeout=5.0, parent=self)
+        t.checked.connect(self._on_silent_update_checked)
+        self._bg_update_thread = t
+        t.start()
+
+    def _on_silent_update_checked(self, info) -> None:
+        self._latest_release_info = info
+        if info.has_update:
+            self.btn_update.setText(f"发现新版 v{info.latest_version}")
+            self.btn_update.setObjectName("SuccessButton")
+            self.btn_update.style().unpolish(self.btn_update)
+            self.btn_update.style().polish(self.btn_update)
+
+    def _open_update_dialog(self) -> None:
+        preloaded = (
+            self._latest_release_info
+            if (self._latest_release_info and self._latest_release_info.has_update)
+            else None
+        )
+        UpdateDialog(preloaded_info=preloaded, parent=self).exec()
 
     def _open_about(self) -> None:
         self._collect_config_from_ui()
@@ -787,4 +874,5 @@ class MainWindow(QMainWindow):
             self._worker.request_cancel()
             self._worker.wait(3000)
         save_config(self._collect_config_from_ui())
+        self._preview_service.cleanup()
         super().closeEvent(event)

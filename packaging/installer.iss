@@ -2,7 +2,7 @@
 ; 严格遵守 installer-version-naming 规范：快捷方式、控制面板、安装目录与安装包名全部包含完整版本号。
 
 #define MyAppName "CADBatchPDF"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppDisplay MyAppName + " " + MyAppVersion
 #define MyAppPublisher "CADBatchPDF Engineering Tools"
 #define MyAppExeName "CADBatchPDF.exe"
@@ -29,6 +29,8 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=force
+RestartApplications=yes
 VersionInfoVersion={#MyAppVersion}.0
 VersionInfoProductName={#MyAppDisplay}
 VersionInfoDescription={#MyAppDisplay} 离线安装程序

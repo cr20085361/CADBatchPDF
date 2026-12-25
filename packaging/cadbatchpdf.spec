@@ -24,6 +24,10 @@ hiddenimports = (
         "cad2pdf.core.pdf_merger",
         "cad2pdf.core.dwg_decoder",
         "cad2pdf.core.orchestrator",
+        "cad2pdf.core.preview_service",
+        "cad2pdf.core.updater",
+        "cad2pdf.ui.preview_dialog",
+        "cad2pdf.ui.update_dialog",
         "cad2pdf.cli",
     ]
 )

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "baseline": {
+    "version": "v1.0.0",
+    "recorded_at": "2026-12-25T17:01:03+08:00",
+    "version_source": null
+  },
+  "current_version": "v1.1.0",
+  "completed_iterations": 1,
+  "history": [
+    {
+      "id": "e98af69d-e3cf-424d-8901-2d05a5d4d99d",
+      "from_version": "v1.0.0",
+      "to_version": "v1.1.0",
+      "level": "minor",
+      "summary": "新增零外部依赖内置 CAD/PDF 交互式预览器与 GitHub Releases 一键检测下载静默自动更新",
+      "verification": "pytest 16/16 passed + DrawingPreviewDialog/UpdateDialog 视觉核查 + CADBatchPDF-Setup-1.1.0.exe 打包与独立 EXE 实测通过",
+      "recorded_at": "2026-12-25T17:01:03+08:00"
+    }
+  ]
+}

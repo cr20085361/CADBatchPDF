@@ -20,6 +20,9 @@ assets/runtime/
 # Local private/sample CAD drawings (avoid leaking internal engineering drawings to public repos)
 CAD样例/
 
+# Local social media marketing materials
+marketing/
+
 # IDE & OS
 .vscode/
 .idea/

@@ -164,6 +164,10 @@ class AdvancedSettingsDialog(QDialog):
         self.acad_shx_chk.setChecked(config.autocad_force_selectable_shx)
         form.addRow("", self.acad_shx_chk)
 
+        self.auto_update_chk = QCheckBox("启动时在后台静默检查 GitHub 新版本（内网/离线环境可关闭）")
+        self.auto_update_chk.setChecked(config.auto_check_updates)
+        form.addRow("", self.auto_update_chk)
+
         # 自定义 ODA 路径
         oda_row = QHBoxLayout()
         self.oda_edit = QLineEdit(config.oda_converter_path)
@@ -226,6 +230,7 @@ class AdvancedSettingsDialog(QDialog):
         config.filter_outliers = self.outlier_chk.isChecked()
         config.overwrite_existing = self.overwrite_chk.isChecked()
         config.autocad_force_selectable_shx = self.acad_shx_chk.isChecked()
+        config.auto_check_updates = self.auto_update_chk.isChecked()
         config.oda_converter_path = self.oda_edit.text().strip()
         config.autocad_console_path = self.acad_edit.text().strip()
 

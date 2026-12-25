@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cadbatchpdf"
-version = "1.0.0"
+version = "1.1.0"
 description = "极致高效的 CAD 批量转纯矢量可选中文字 PDF 桌面工具"
 requires-python = ">=3.11"
 dependencies = [
