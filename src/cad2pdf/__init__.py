@@ -1,0 +1,5 @@
+"""CADBatchPDF 核心包。"""
+
+from .version import APP_DISPLAY, APP_NAME, APP_SUBTITLE, APP_VERSION
+
+__all__ = ["APP_NAME", "APP_VERSION", "APP_DISPLAY", "APP_SUBTITLE"]

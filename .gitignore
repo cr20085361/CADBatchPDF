@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Build & Release artifacts
+build/
+dist/
+release/
+*.spec.bak
+
+# Third-party binary runtimes (synced locally via packaging/build_release.ps1, never commit to GitHub)
+assets/runtime/
+
+# Local private/sample CAD drawings (avoid leaking internal engineering drawings to public repos)
+CAD样例/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

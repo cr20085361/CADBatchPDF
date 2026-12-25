@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cadbatchpdf"
+version = "1.0.0"
+description = "极致高效的 CAD 批量转纯矢量可选中文字 PDF 桌面工具"
+requires-python = ">=3.11"
+dependencies = [
+    "ezdxf>=1.4.0",
+    "PyMuPDF>=1.24.0",
+    "PyQt6>=6.6.0",
+    "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pyinstaller>=6.10.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
